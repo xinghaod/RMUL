@@ -610,6 +610,16 @@ Item {
                         font.pixelSize: 10
                     }
 
+                    // 对抗赛回血提示（4.3.1：造成伤害的 50% 回血）
+                    Text {
+                        id: healIndicator
+                        visible: match.duelMode && match.selfHealRate > 0.5
+                        text: "回血 +" + Math.round(match.selfHealRate) + "/s"
+                        color: "#5FD3A0"
+                        font.pixelSize: 10
+                        font.bold: true
+                    }
+
                     Item { Layout.fillWidth: true }
 
                     Text {

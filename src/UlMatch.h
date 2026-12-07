@@ -213,6 +213,8 @@ public:
     // 演示 / 实机模式：演示只用本地模拟，实机只吃协议数据
     Q_PROPERTY(bool demoMode READ demoMode NOTIFY demoModeChanged)
     // 性能体系（赛前选择）：shooter 1=冷却优先 2=爆发优先；chassis 1=血量优先 2=功率优先
+    // 对抗赛回血速率（造成伤害的 50% 回复自身，用于界面反馈）
+    Q_PROPERTY(double selfHealRate READ selfHealRate NOTIFY changed)
     Q_PROPERTY(int perfShooter READ perfShooter NOTIFY perfChanged)
     Q_PROPERTY(int perfChassis READ perfChassis NOTIFY perfChanged)
     Q_PROPERTY(bool perfChosen READ perfChosen NOTIFY perfChanged)
@@ -239,6 +241,7 @@ public:
     QString phaseText() const;
     int matchPhase() const { return m_phase; }
     bool demoMode() const { return m_demoMode; }
+    double selfHealRate() const { return m_selfHealRate; }
     int perfShooter() const { return m_perfShooter; }
     int perfChassis() const { return m_perfChassis; }
     bool perfChosen() const { return m_perfChosen; }
@@ -383,6 +386,9 @@ private:
     bool m_demoMode = true;
     bool m_feedOnline = true;
     bool m_dataSynced = true;
+    double m_selfHealRate = 0.0;   // HP/s（最近 1 秒）
+    double m_selfHealAccum = 0.0;
+    int m_healTicks = 0;
     int m_perfShooter = 1;   // 1=冷却优先
     int m_perfChassis = 1;   // 1=血量优先
     bool m_perfChosen = false;   // 重连后等第一帧协议数据

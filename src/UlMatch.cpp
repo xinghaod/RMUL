@@ -18,6 +18,22 @@ UlMatch::UlMatch(QObject *parent) : QObject(parent)
     m_timer.setInterval(50);   // 20 Hz 推进
     connect(&m_timer, &QTimer::timeout, this, &UlMatch::onTick);
     m_timer.start();           // 未开始比赛也能先动车/调试
+  // 自测：2 秒后击毁一台蓝方，观察复活读条/20% 血量/无敌/虚弱
+  if (qEnvironmentVariableIsSet("RM_UL_KILL_TEST")) {
+      QTimer::singleShot(2000, this, [this]() {
+          for (Robot &r : m_robots) {
+              if (r.team == 1 && r.alive) {
+                  r.hp = 0.0;
+                  r.alive = false;
+                  r.deaths = 1;
+                  r.respawnNeed = 5.0;
+                  r.respawnProgress = 0.0;
+                  qInfo() << "[kill-test] killed blue" << r.slot;
+                  break;
+              }
+          }
+      });
+  }
   qInfo() << "[mode] 启动模式 =" << (m_demoMode ? "demo" : "live");
 
     // 调试/演示用：设 RM_UL_AUTOSTART=1 启动即开赛（计时自动走）
@@ -390,6 +406,13 @@ void UlMatch::onTick()
     tickAreas(dt);
     tickDegree(dt);
     tickEconomy(dt);
+    // 回血速率：累计 1 秒（20 tick）后再换算成 HP/s
+    if (++m_healTicks >= 20) {
+        m_selfHealRate = m_selfHealAccum;
+        m_selfHealAccum = 0.0;
+        m_healTicks = 0;
+    }
+
     if (m_tunnelBuffLeft > 0.0)
         m_tunnelBuffLeft = qMax(0.0, m_tunnelBuffLeft - dt);
     // 热量冷却 30/s；隧道增益期间 1.5 倍（45/s）
@@ -402,9 +425,11 @@ void UlMatch::onTick()
     if (m_running)
         checkFinish();       // 血量归零/时间到立即结算
     if (qEnvironmentVariableIsSet("RM_UL_TRACE_POS") && (m_tickCounter % 20) == 0) {
+        qInfo() << "[pos] 回血速率" << m_selfHealRate;
         for (const Robot &r : m_robots)
             qInfo() << "[pos]" << (r.team == 0 ? "红" : "蓝") << r.slot
-                    << r.x << r.y << "hp" << r.hp << "mask" << m_driveMask;
+                    << r.x << r.y << "hp" << r.hp
+                    << "weak" << r.weak << "inv" << r.invincibleLeft;
     }
     publish(false);          // 每个 tick 都发布（20 Hz）
 }
@@ -1052,6 +1077,9 @@ void UlMatch::tickCombat(double dt)
             const double dy = attacker.y - target.y;
             if (dx * dx + dy * dy > 9.0)
                 continue;
+            // 虚弱状态：发射机构锁定
+            if (attacker.weak)
+                continue;
             // 对抗赛：掩体挡住弹道则不造成伤害
             if (m_duel && losBlocked(attacker.x, attacker.y, target.x, target.y))
                 continue;
@@ -1060,8 +1088,14 @@ void UlMatch::tickCombat(double dt)
             const double dealt = 40.0 * dt * defenseMul;
             target.hp = qMax(0.0, target.hp - dealt);
             // 4.3.1 步兵对抗赛：造成伤害的 50% 回复自身血量
-            if (m_duel)
-                attacker.hp = qMin(attacker.maxHp, attacker.hp + dealt * 0.5);
+            if (m_duel) {
+                const double heal = dealt * 0.5;
+                const double before = attacker.hp;
+                attacker.hp = qMin(attacker.maxHp, attacker.hp + heal);
+                // 记录本车实际回血量，供界面显示
+                if (attacker.team == 0)
+                    m_selfHealAccum += attacker.hp - before;
+            }
             if (target.hp <= 0.0) {
                 target.alive = false;
                 target.deaths += 1;
@@ -1088,7 +1122,8 @@ void UlMatch::tickCombat(double dt)
         if (r.alive) {
             if (r.invincibleLeft > 0.0) {
                 r.invincibleLeft -= dt;
-                if (r.invincibleLeft <= 0.0) {
+                // 3.3.2.2：虚弱与无敌在“检测到己方补给区场地交互模块卡”时解除
+                if (r.healing) {
                     r.invincibleLeft = 0.0;
                     r.weak = false;
                 }
@@ -1110,6 +1145,11 @@ void UlMatch::tickCombat(double dt)
             r.invincibleLeft = 30.0;
             r.weak = true;
             r.respawnProgress = 0.0;
+            // 3.3.2.2：战亡时射击热量重置 0、缓冲能量重置为上限
+            r.heat = 0.0;
+            r.bufferEnergy = 60.0;
+            if (r.team == 0 && r.slot == m_controlledSlot)
+                m_heat = 0;
             pushEvent(QStringLiteral("%1%2 号复活")
                           .arg(r.team == 0 ? "红 " : "蓝 ")
                           .arg(r.slot), "respawn");
