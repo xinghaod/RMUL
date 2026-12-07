@@ -1,0 +1,36 @@
+# 构建产物
+build/
+build*/
+*.exe
+*.dll
+*.pdb
+*.lib
+*.obj
+
+# CMake / Qt 生成物
+CMakeCache.txt
+CMakeFiles/
+*.ninja
+.ninja_log
+.ninja_deps
+CMakeLists.txt.user*
+*_autogen/
+qrc_*.cpp
+moc_*.cpp
+qmlcache/
+.rcc/
+
+# 运行时日志与临时文件
+*.log
+qml_log.txt
+tmp/
+.tmp/
+stdout.txt
+stderr.txt
+
+# 编辑器
+.vscode/
+.idea/
+*.user
+*.swp
+.DS_Store
