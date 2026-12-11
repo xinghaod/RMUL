@@ -39,19 +39,26 @@ bool hasAnnexBStart(const QByteArray &buf)
 }
 } // namespace
 
+void VideoReceiver::handleImage(const QImage &img)
+{
+    ++m_frames;
+    ++m_framesSinceTick;
+    if (m_frameStartMs > 0)
+        m_latencyMs = static_cast<int>(QDateTime::currentMSecsSinceEpoch() - m_frameStartMs);
+    emit frameReady(img);
+    if (!m_receiving) {
+        m_receiving = true;
+        emit statusChanged();
+    }
+}
+
 VideoReceiver::VideoReceiver(QObject *parent) : QObject(parent)
 {
     m_decoder = new HevcDecoder(this);
     connect(m_decoder, &HevcDecoder::frameReady, this, [this](const QImage &img) {
-        ++m_frames;
-        ++m_framesSinceTick;
-        if (m_frameStartMs > 0)
-            m_latencyMs = static_cast<int>(QDateTime::currentMSecsSinceEpoch() - m_frameStartMs);
-        emit frameReady(img);
-        if (!m_receiving) {
-            m_receiving = true;
-            emit statusChanged();
-        }
+        if (m_codecText == QStringLiteral("-") || m_codecText == QStringLiteral("MJPEG"))
+            m_codecText = QStringLiteral("H.264/H.265");
+        handleImage(img);
     });
     connect(&m_socket, &QUdpSocket::readyRead, this, &VideoReceiver::onReadyRead);
 
@@ -162,7 +169,25 @@ void VideoReceiver::onReadyRead()
                 frame.append(it.value());
             m_pending.remove(frameNo);
 
-            if (hasAnnexBStart(frame)) {
+            // 工业相机常见：整帧 JPEG（MJPEG），直接解图
+            const bool isJpeg = frame.size() > 3
+                && static_cast<quint8>(frame[0]) == 0xFF
+                && static_cast<quint8>(frame[1]) == 0xD8;
+            if (isJpeg) {
+                m_frameStartMs = QDateTime::currentMSecsSinceEpoch();
+                QImage img;
+                if (img.loadFromData(frame, "JPG")) {
+                    m_codecText = QStringLiteral("MJPEG");
+                    static bool logged = false;
+                    if (!logged) {
+                        logged = true;
+                        qInfo() << "[video] MJPEG 解码成功" << img.width() << "x" << img.height();
+                    }
+                    handleImage(img);
+                } else {
+                    ++m_dropped;
+                }
+            } else if (hasAnnexBStart(frame)) {
                 m_frameStartMs = QDateTime::currentMSecsSinceEpoch();
                 if (qEnvironmentVariableIsSet("RM_UL_VIDEO_DEBUG")) {
                     static int dbgFed = 0;
@@ -176,6 +201,7 @@ void VideoReceiver::onReadyRead()
 
         // 丢弃积压的旧帧，避免长期占用内存
         if (m_pending.size() > 4) {
+            m_dropped += m_pending.size() - 4;
             QList<quint16> keys = m_pending.keys();
             std::sort(keys.begin(), keys.end());
             for (int i = 0; i < keys.size() - 4; ++i)

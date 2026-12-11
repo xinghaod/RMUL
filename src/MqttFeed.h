@@ -27,6 +27,8 @@ class MqttFeed : public QObject
     Q_OBJECT
     Q_PROPERTY(bool connected READ isConnected NOTIFY connectionChanged)
     Q_PROPERTY(int sentCommands READ sentCommands NOTIFY sentCommandsChanged)
+    Q_PROPERTY(int msgRate READ msgRate NOTIFY statsChanged)
+    Q_PROPERTY(int lastMsgAgeMs READ lastMsgAgeMs NOTIFY statsChanged)
 
 public:
     explicit MqttFeed(UlMatch *match, QObject *parent = nullptr);
@@ -35,6 +37,8 @@ public:
     bool start(const QString &uri, const QString &clientId);
     bool isConnected() const { return m_connected; }
     int sentCommands() const { return m_sentCommands; }
+    int msgRate() const { return m_msgRate; }
+    int lastMsgAgeMs() const;
     QString lastError() const { return m_lastError; }
 
     /// 发布一条 protobuf 消息到指定 topic
@@ -57,6 +61,7 @@ public:
 signals:
     void connectionChanged(bool connected);
     void sentCommandsChanged();
+    void statsChanged();
     void topicReceived(const QString &topic, int bytes);
 
 private:
@@ -86,6 +91,10 @@ private:
     void *m_client = nullptr;        // MQTTClient
     bool m_connected = false;
     int m_sentCommands = 0;
+    QTimer m_statsTimer;
+    int m_msgRate = 0;
+    int m_msgCount = 0;
+    qint64 m_lastMsgMs = 0;
     bool m_connecting = false;      // 正在后台连接，避免阻塞 UI 线程
     void connectInBackground();
     QString m_lastError;

@@ -4,6 +4,7 @@
 #include "robomaster.pb.h"
 
 #include <QDebug>
+#include <QDateTime>
 #include <QMetaObject>
 #include <thread>
 
@@ -35,6 +36,15 @@ MqttFeed::MqttFeed(UlMatch *match, QObject *parent) : QObject(parent), m_match(m
     connect(&m_drainTimer, &QTimer::timeout, this, &MqttFeed::drainQueue);
     m_drainTimer.start();
 
+    // 链路诊断：每秒统计一次消息速率
+    m_statsTimer.setInterval(1000);
+    connect(&m_statsTimer, &QTimer::timeout, this, [this]() {
+        m_msgRate = m_msgCount;
+        m_msgCount = 0;
+        emit statsChanged();
+    });
+    m_statsTimer.start();
+
     m_reconnectTimer.setInterval(3000);
     connect(&m_reconnectTimer, &QTimer::timeout, this, [this]() {
         if (!m_connected && !m_connecting && !m_uri.isEmpty())
@@ -51,6 +61,13 @@ MqttFeed::~MqttFeed()
         delete c;
         m_client = nullptr;
     }
+}
+
+int MqttFeed::lastMsgAgeMs() const
+{
+    if (m_lastMsgMs <= 0)
+        return -1;
+    return static_cast<int>(QDateTime::currentMSecsSinceEpoch() - m_lastMsgMs);
 }
 
 bool MqttFeed::start(const QString &uri, const QString &clientId)
@@ -104,6 +121,8 @@ void MqttFeed::connectInBackground()
                                              msg->payloadlen);
                     MQTTClient_freeMessage(&msg);
                     MQTTClient_free(topicName);
+                    self->m_lastMsgMs = QDateTime::currentMSecsSinceEpoch();
+                    ++self->m_msgCount;
                     self->enqueueMessage(topic, payload);
                     return 1;
                 },

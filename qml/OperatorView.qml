@@ -117,9 +117,11 @@ Item {
                 width: 132
                 height: 54
                 radius: 4
-                color: "#CC0E1621"
-                border.width: 1
-                border.color: modelData.weak ? "#8A6A2A" : "#7A1F22"
+                color: modelData.alive ? "#CC0E1621" : "#CC2A1012"
+                border.width: modelData.alive ? 1 : 2
+                border.color: modelData.alive
+                              ? (modelData.weak ? "#8A6A2A" : "#7A1F22")
+                              : "#FF4D4F"
 
                 RowLayout {
                     anchors.fill: parent
@@ -152,7 +154,9 @@ Item {
                             Item { Layout.fillWidth: true }
 
                             Text {
-                                text: modelData.alive ? Math.round(modelData.hp) : "复活"
+                                text: modelData.alive
+                                      ? Math.round(modelData.hp)
+                                      : ("复活 " + Math.ceil(Number(modelData.respawnLeft || 0)) + "s")
                                 color: modelData.alive ? "#9FB2C6" : "#E0A03B"
                                 font.pixelSize: 10
                             }
@@ -171,6 +175,33 @@ Item {
                                 width: parent.width * Math.max(0, Math.min(1, modelData.hp / Math.max(1, modelData.maxHp)))
                             }
                         }
+                    }
+                }
+
+                // 阵亡标记：红框 + 斜杠 + 阵亡
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 4
+                    visible: !modelData.alive
+                    color: "#66000000"
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: parent.width * 0.9
+                        height: 2
+                        color: "#FF4D4F"
+                        rotation: -18
+                        opacity: 0.85
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "阵亡"
+                        color: "#FF6B6B"
+                        font.pixelSize: 15
+                        font.bold: true
+                        style: Text.Outline
+                        styleColor: "#000000"
                     }
                 }
             }
@@ -193,9 +224,9 @@ Item {
                 width: 118
                 height: 54
                 radius: 4
-                color: "#CC0E1621"
-                border.width: 1
-                border.color: "#1F4A7A"
+                color: modelData.alive ? "#CC0E1621" : "#CC2A1012"
+                border.width: modelData.alive ? 1 : 2
+                border.color: modelData.alive ? "#1F4A7A" : "#FF4D4F"
 
                 RowLayout {
                     anchors.fill: parent
@@ -206,7 +237,7 @@ Item {
                         Layout.preferredWidth: 40
                         Layout.preferredHeight: 38
                         fillMode: Image.PreserveAspectFit
-                        opacity: 0.85
+                        opacity: modelData.alive ? 0.85 : 0.3
                         source: root.avatarFor(modelData.slot, modelData.team)
                     }
 
@@ -223,13 +254,16 @@ Item {
 
                         Text {
                             // 对抗赛双方血量都已知，直接显示；3v3 敌方血量协议不给
-                            text: match.duelMode
+                            text: !modelData.alive
+                                  ? "已击毁"
+                                  : (match.duelMode
                                   ? (Math.round(Number(modelData.hp || 0)) + " / "
                                      + Math.round(Number(modelData.maxHp || 350)))
-                                  : "位置已知"
-                            color: match.duelMode ? "#9CC0FF" : "#5C7A96"
+                                     : "位置已知")
+                            color: !modelData.alive ? "#FF6B6B"
+                                   : (match.duelMode ? "#9CC0FF" : "#5C7A96")
                             font.pixelSize: 10
-                            font.bold: match.duelMode
+                            font.bold: match.duelMode || !modelData.alive
                         }
 
                         Rectangle {
@@ -245,9 +279,36 @@ Item {
                                 width: match.duelMode
                                        ? parent.width * Math.max(0, Math.min(1,
                                            Number(modelData.hp || 0) / Math.max(1, Number(modelData.maxHp || 350))))
-                                       : parent.width
+                                       : (modelData.alive ? parent.width : 0)
                             }
                         }
+                    }
+                }
+
+                // 已击毁标记
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 4
+                    visible: !modelData.alive
+                    color: "#66000000"
+
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: parent.width * 0.9
+                        height: 2
+                        color: "#FF4D4F"
+                        rotation: -18
+                        opacity: 0.85
+                    }
+
+                    Text {
+                        anchors.centerIn: parent
+                        text: "已击毁"
+                        color: "#FF6B6B"
+                        font.pixelSize: 13
+                        font.bold: true
+                        style: Text.Outline
+                        styleColor: "#000000"
                     }
                 }
             }
@@ -857,7 +918,7 @@ Item {
         anchors.top: parent.top
         anchors.topMargin: 222
         anchors.leftMargin: 14
-        width: 210
+        width: 460
         height: 26
         radius: 3
         color: "#B3080E16"
@@ -885,6 +946,33 @@ Item {
             Text {
                 text: "延迟 " + (typeof video !== "undefined" ? video.latencyMs : 0) + "ms"
                 color: "#B9CBDB"
+                font.pixelSize: 11
+            }
+
+            Text {
+                text: (typeof video !== "undefined" ? video.codecText : "-")
+                      + (typeof video !== "undefined" && video.droppedFrames > 0
+                         ? (" 丢" + video.droppedFrames) : "")
+                color: "#8FA3B8"
+                font.pixelSize: 11
+            }
+
+            // MQTT 链路：每秒消息数 + 最近一条消息距今毫秒
+            Text {
+                text: "MQ " + (typeof mqtt !== "undefined" ? mqtt.msgRate : 0) + "/s"
+                color: (typeof mqtt !== "undefined" && mqtt.msgRate > 0) ? "#7ED957" : "#FF6B6B"
+                font.pixelSize: 11
+                font.bold: true
+            }
+
+            Text {
+                text: {
+                    if (typeof mqtt === "undefined" || mqtt.lastMsgAgeMs < 0)
+                        return "无数据"
+                    return "最后 " + mqtt.lastMsgAgeMs + "ms"
+                }
+                color: (typeof mqtt !== "undefined" && mqtt.lastMsgAgeMs >= 0
+                        && mqtt.lastMsgAgeMs < 1000) ? "#B9CBDB" : "#E0A03B"
                 font.pixelSize: 11
             }
         }

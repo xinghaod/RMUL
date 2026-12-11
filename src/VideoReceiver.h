@@ -24,6 +24,8 @@ class VideoReceiver : public QObject
     Q_PROPERTY(double fps READ fps NOTIFY statusChanged)
     Q_PROPERTY(int cpuPercent READ cpuPercent NOTIFY statusChanged)
     Q_PROPERTY(int latencyMs READ latencyMsSmooth NOTIFY statusChanged)
+    Q_PROPERTY(int droppedFrames READ droppedFrames NOTIFY statusChanged)
+    Q_PROPERTY(QString codecText READ codecText NOTIFY statusChanged)
 
 public:
     explicit VideoReceiver(QObject *parent = nullptr);
@@ -33,6 +35,8 @@ public:
     bool receiving() const { return m_receiving; }
     int frames() const { return m_frames; }
     double fps() const { return m_fps; }
+    int droppedFrames() const { return m_dropped; }
+    QString codecText() const { return m_codecText; }
     int cpuPercent() const { return m_cpuPercent; }
     int latencyMs() const { return m_latencyMs; }
     int latencyMsSmooth() const { return m_latencyMsSmooth; }
@@ -57,6 +61,9 @@ private:
 
     QUdpSocket m_socket;
     HevcDecoder *m_decoder = nullptr;
+    int m_dropped = 0;
+    QString m_codecText = QStringLiteral("-");
+    void handleImage(const QImage &img);
     QByteArray m_buffer;
     QHash<quint16, FrameAssembly> m_pending;
     quint16 m_lastFedFrame = 0;
